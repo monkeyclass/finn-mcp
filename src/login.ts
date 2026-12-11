@@ -1,8 +1,8 @@
 /**
- * `dba-mcp login`: opens an installed Chromium-based browser (Chrome, Brave, Edge,
+ * `finn-mcp login`: opens an installed Chromium-based browser (Chrome, Brave, Edge,
  * Vivaldi, Chromium; through playwright-core)
- * on DBA's login page with a fresh, throwaway profile. You log in with the email
- * code as usual; once DBA shows you as logged in, the cookies are saved encrypted
+ * on FINN's login page with a fresh, throwaway profile. You log in as usual (email
+ * and password or code, or BankID); once FINN shows you as logged in, the cookies are saved encrypted
  * and the browser closes. Nothing is typed for you.
  */
 
@@ -10,7 +10,7 @@ import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DbaError } from './http.js';
+import { FinnError } from './http.js';
 import { CookieJar, StoredCookie, saveSession } from './store/session.js';
 
 const TIMEOUT_MS = 10 * 60_000;
@@ -23,11 +23,11 @@ const MAC_BROWSERS = [
   'Chromium.app/Contents/MacOS/Chromium',
 ];
 
-/** DBA_MCP_BROWSER (path to a Chromium-based browser) or the first one installed. */
+/** FINN_MCP_BROWSER (path to a Chromium-based browser) or the first one installed. */
 export function findBrowser(): string | undefined {
-  const env = process.env.DBA_MCP_BROWSER?.trim();
+  const env = process.env.FINN_MCP_BROWSER?.trim();
   if (env) {
-    if (!existsSync(env)) throw new DbaError(`DBA_MCP_BROWSER points to ${env}, which does not exist.`);
+    if (!existsSync(env)) throw new FinnError(`FINN_MCP_BROWSER points to ${env}, which does not exist.`);
     return env;
   }
   if (process.platform === 'darwin') {
@@ -56,37 +56,37 @@ export async function login(log: (s: string) => void = (s) => process.stderr.wri
   try {
     pw = await import('playwright-core');
   } catch {
-    throw new DbaError('playwright-core is not installed. Run `npm install` in the dba-mcp folder.');
+    throw new FinnError('playwright-core is not installed. Run `npm install` in the finn-mcp folder.');
   }
   const executablePath = findBrowser();
-  const profile = await mkdtemp(join(tmpdir(), 'dba-mcp-login-'));
+  const profile = await mkdtemp(join(tmpdir(), 'finn-mcp-login-'));
   const ctx = await pw.chromium
     .launchPersistentContext(profile, {
       // Without an installed browser, fall back to Playwright's own Chromium if it was installed.
       ...(executablePath ? { executablePath } : {}),
       headless: false,
       viewport: null,
-      locale: 'da-DK',
+      locale: 'nb-NO',
     })
     .catch(async (e: Error) => {
       await rm(profile, { recursive: true, force: true }).catch(() => undefined);
-      throw new DbaError(
+      throw new FinnError(
         `Could not open a browser for login (${e.message.split('\n')[0]}). ` +
-          'Set DBA_MCP_BROWSER to the path of a Chromium-based browser, or run `npx playwright-core install chromium`.',
+          'Set FINN_MCP_BROWSER to the path of a Chromium-based browser, or run `npx playwright-core install chromium`.',
       );
     });
   if (executablePath) log(`Using ${executablePath.split('/').pop()}.`);
   try {
     const page = ctx.pages()[0] ?? (await ctx.newPage());
-    await page.goto('https://www.dba.dk/auth/login?redirectUrl=https%3A%2F%2Fwww.dba.dk%2Fmy-items');
-    log('Log in to DBA in the browser window that opened (email + code). Waiting up to 10 minutes...');
+    await page.goto('https://www.finn.no/auth/login?redirectUrl=https%3A%2F%2Fwww.finn.no%2Fmy-items');
+    log('Log in to FINN in the browser window that opened, as you usually do. Waiting up to 10 minutes...');
     const deadline = Date.now() + TIMEOUT_MS;
     let ok = false;
     while (Date.now() < deadline) {
       await new Promise((r) => setTimeout(r, 2000));
-      if (page.isClosed()) throw new DbaError('The login window was closed before you finished.');
+      if (page.isClosed()) throw new FinnError('The login window was closed before you finished.');
       const url = page.url();
-      if (!/^https:\/\/www\.dba\.dk\//.test(url)) continue;
+      if (!/^https:\/\/www\.finn\.no\//.test(url)) continue;
       const status = await page
         .evaluate(async () => (await fetch('/my-items/api/summary?limit=1&offset=0', { credentials: 'include' })).status)
         .catch(() => 0);
@@ -95,13 +95,13 @@ export async function login(log: (s: string) => void = (s) => process.stderr.wri
         break;
       }
     }
-    if (!ok) throw new DbaError('Timed out waiting for the DBA login.');
+    if (!ok) throw new FinnError('Timed out waiting for the FINN login.');
     const cookies = ((await ctx.cookies()) as PwCookie[])
-      .filter((c) => /(^|\.)dba\.dk$/.test(c.domain.replace(/^\./, '')))
+      .filter((c) => /(^|\.)finn\.no$/.test(c.domain.replace(/^\./, '')))
       .map<StoredCookie>((c) => ({
         name: c.name,
         value: c.value,
-        domain: c.domain.startsWith('.') || c.domain === 'dba.dk' ? `.${c.domain.replace(/^\./, '')}` : c.domain,
+        domain: c.domain.startsWith('.') || c.domain === 'finn.no' ? `.${c.domain.replace(/^\./, '')}` : c.domain,
         path: c.path,
         expires: c.expires,
         secure: c.secure,

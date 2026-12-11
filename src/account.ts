@@ -1,15 +1,15 @@
 /**
- * The logged-in side of DBA: your own ads ("Mine annoncer"), their statistics,
+ * The logged-in side of FINN: your own ads ("Mine annonser"), their statistics,
  * the ad actions (sold, hide, delete) and the ad editor. These are the same
- * endpoints DBA's own web pages call.
+ * endpoints FINN's own web pages call.
  */
 
 import * as cheerio from 'cheerio';
 import { formatDate, formatPrice } from './format.js';
-import { DbaError, Http, SessionProvider } from './http.js';
+import { FinnError, Http, SessionProvider } from './http.js';
 import { CookieJar, loadSession, saveSession } from './store/session.js';
 
-/** Lazily loads the encrypted session and writes it back when DBA refreshes cookies. */
+/** Lazily loads the encrypted session and writes it back when FINN refreshes cookies. */
 export class StoredSession implements SessionProvider {
   private jar?: CookieJar;
   private loaded = false;
@@ -86,15 +86,15 @@ export function parseJson<T>(text: string, what: string): T {
   try {
     return JSON.parse(text) as T;
   } catch {
-    throw new DbaError(`DBA returned something unexpected for ${what}.`);
+    throw new FinnError(`FINN returned something unexpected for ${what}.`);
   }
 }
 
 function check(status: number, text: string, what: string): void {
   if (status >= 200 && status < 300) return;
-  if (status === 404) throw new DbaError(`${what}: not found. Is this one of your own ads?`, 404);
-  if (status === 403) throw new DbaError(`${what}: DBA refused (403). It may not be your ad, or the login is stale.`, 403);
-  throw new DbaError(`${what}: DBA answered ${status}. ${text.slice(0, 200)}`, status);
+  if (status === 404) throw new FinnError(`${what}: not found. Is this one of your own ads?`, 404);
+  if (status === 403) throw new FinnError(`${what}: FINN refused (403). It may not be your ad, or the login is stale.`, 403);
+  throw new FinnError(`${what}: FINN answered ${status}. ${text.slice(0, 200)}`, status);
 }
 
 export async function listMyAds(http: Http, opts: { facet?: Facet; search?: string; limit?: number; offset?: number } = {}) {
@@ -120,29 +120,30 @@ export function renderSummary(a: AdSummary): string {
     a.updated ? `edited ${formatDate(Date.parse(a.updated))}` : undefined,
     a.review && a.review !== 'APPROVED' ? `review: ${a.review}` : undefined,
   ].filter(Boolean);
-  return `- [${a.id}] ${a.data.title ?? '(no title)'} | ${a.data.subtitle ?? ''}\n  ${bits.join(' | ')}\n  https://www.dba.dk/recommerce/forsale/item/${a.id}`;
+  return `- [${a.id}] ${a.data.title ?? '(no title)'} | ${a.data.subtitle ?? ''}\n  ${bits.join(' | ')}\n  https://www.finn.no/recommerce/forsale/item/${a.id}`;
 }
 
-/** The CSRF token DBA's My items page embeds; needed for ad actions. */
+/** The CSRF token FINN's My items page embeds; needed for ad actions. */
 export async function csrfToken(http: Http): Promise<string> {
   const r = await http.authed('GET', '/my-items', { accept: 'text/html' });
   check(r.status, '', 'Opening My items');
   const m = r.text.match(/"csrfToken"\s*:\s*"([^"]+)"/);
-  if (!m) throw new DbaError('Could not find the security token on My items (page changed, or not logged in).');
+  if (!m) throw new FinnError('Could not find the security token on My items (page changed, or not logged in).');
   return m[1]!;
 }
 
-/** Friendly action names and the DBA action names they map to, in order of preference. */
-// Mapped 09/12 2026 from /my-items/api/summary. What DBA offers per state:
+/** Friendly action names and the FINN action names they map to, in order of preference. */
+// Mapped on DBA.dk (09/12 2026), which runs the same FINN recommerce platform; not yet confirmed on finn.no.
+// What the platform offers per state:
 //   active (mode PLAY): DISPOSE (PUT /items/<id>/dispose-and-pause), PAUSE (PUT /items/<id>/pause),
 //                       EDIT, OBJECT_PAGE, STATISTICS, DELETE (DELETE /items/<id>)
 //   sold (DISPOSED):    UNDISPOSE (DELETE /items/<id>/undispose-and-play), EDIT, OBJECT_PAGE, STATISTICS, DELETE
-//   expired:            DISPOSE, EDIT, OBJECT_PAGE, STATISTICS, DELETE (no renew action; DBA renews via the editor)
-//   draft:              EDIT ("Færdiggør annonce"), DELETE
-// The action that shows a hidden ad again has not been seen yet; the names below are DBA's likely ones,
-// and dba_ad_action lists what DBA actually offers when none of them match.
+//   expired:            DISPOSE, EDIT, OBJECT_PAGE, STATISTICS, DELETE (no renew action; renewing goes through the editor)
+//   draft:              EDIT, DELETE
+// The action that shows a hidden ad again has not been seen yet; the names below are FINN's likely ones,
+// and finn_ad_action lists what FINN actually offers when none of them match.
 export const ACTIONS: Record<string, { names: string[]; describe: string }> = {
-  sold: { names: ['DISPOSE'], describe: 'mark as sold (it leaves search and moves to "Afsluttet")' },
+  sold: { names: ['DISPOSE'], describe: 'mark as sold (it leaves search and moves to the ended ads)' },
   unsold: { names: ['UNDISPOSE'], describe: 'undo "sold": the ad goes back in search' },
   hide: { names: ['PAUSE'], describe: 'hide from search results (can be shown again)' },
   unhide: { names: ['PLAY', 'UNPAUSE', 'RESUME'], describe: 'show in search results again' },
@@ -159,8 +160,8 @@ export function pickAction(ad: AdSummary, wanted: string): AdAction | undefined 
 }
 
 export async function performAction(http: Http, ad: AdSummary, action: AdAction): Promise<void> {
-  if (!/^(PUT|POST|DELETE)$/i.test(action.method)) throw new DbaError(`${action.name} is not an action DBA lets you perform here.`);
-  if (!/^\/items\/\d+(\/[a-z-]+)?$/.test(action.path)) throw new DbaError(`Unexpected action path from DBA: ${action.path}`);
+  if (!/^(PUT|POST|DELETE)$/i.test(action.method)) throw new FinnError(`${action.name} is not an action FINN lets you perform here.`);
+  if (!/^\/items\/\d+(\/[a-z-]+)?$/.test(action.path)) throw new FinnError(`Unexpected action path from FINN: ${action.path}`);
   const token = await csrfToken(http);
   const r = await http.authed(action.method, `/my-items/api/action${action.path}`, { headers: { 'CSRF-Token': token } });
   check(r.status, r.text, `${action.label} on ad ${ad.id}`);
@@ -170,24 +171,29 @@ export interface AdStats {
   [label: string]: number;
 }
 
-const STAT_LABELS = [
-  'Klik i alt',
-  'Kontakter',
-  'Gemt som favorit',
-  'Klik som et resultat af ekstra synlighed',
-  'E-mailnotifikationer',
-  'Push-notifikationer',
-  'Annoncens besøgende',
-];
-
+/**
+ * The statistics page shows each figure as a label followed by its number. The labels are not
+ * hard-coded (FINN's Norwegian ones have not been mapped yet): every short text directly followed
+ * by a number is taken as one figure, in page order.
+ */
 export function parseStats(html: string): AdStats {
   const $ = cheerio.load(html.replace(/<template\b[^>]*>/gi, '').replace(/<\/template>/gi, ''));
-  const text = $('main').text().replace(/\s+/g, ' ');
+  const texts: string[] = [];
+  $('main')
+    .find('*')
+    .each((_, el) => {
+      if ($(el).children().length > 0) return;
+      const t = $(el).text().replace(/\s+/g, ' ').trim();
+      if (t) texts.push(t);
+    });
   const out: AdStats = {};
-  for (const label of STAT_LABELS) {
-    const re = new RegExp(`${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*([\\d.]+)`);
-    const m = text.match(re);
-    if (m) out[label] = Number(m[1]!.replace(/\./g, ''));
+  const isNumber = (t: string) => /^\d{1,3}(?:[ .\u00a0\u202f]\d{3})*$|^\d+$/.test(t);
+  for (let i = 0; i + 1 < texts.length; i++) {
+    const label = texts[i]!;
+    const next = texts[i + 1]!;
+    if (isNumber(label) || !isNumber(next) || label.length > 60 || label in out) continue;
+    out[label] = Number(next.replace(/[ .\u00a0\u202f]/g, ''));
+    i++;
   }
   return out;
 }
@@ -232,10 +238,10 @@ export function describeChanges(before: EditorItem['data'], c: Changes): string[
   return lines;
 }
 
-/** Dry run: DBA checks the edited ad and returns violations without saving. */
+/** Dry run: FINN checks the edited ad and returns violations without saving. */
 export async function validateEdit(http: Http, id: string, item: EditorItem, data: EditorItem['data']): Promise<Violation[]> {
   const r = await http.authed('PUT', `${EDITOR}/${encodeURIComponent(id)}/validate`, {
-    headers: { 'E-Tag': item.etag, referer: `https://www.dba.dk/recommerce/create/${id}` },
+    headers: { 'E-Tag': item.etag, referer: `https://www.finn.no/recommerce/create/${id}` },
     body: JSON.stringify(data),
   });
   check(r.status, r.text, `Checking the edit of ad ${id}`);
@@ -244,14 +250,14 @@ export async function validateEdit(http: Http, id: string, item: EditorItem, dat
 
 export async function saveEdit(http: Http, id: string, item: EditorItem, data: EditorItem['data']) {
   const r = await http.authed('PUT', `${EDITOR}/${encodeURIComponent(id)}`, {
-    headers: { 'E-Tag': item.etag, referer: `https://www.dba.dk/recommerce/create/${id}` },
+    headers: { 'E-Tag': item.etag, referer: `https://www.finn.no/recommerce/create/${id}` },
     body: JSON.stringify({ commit: true, data, itemState: 'edit' }),
   });
-  if (r.status === 412) throw new DbaError('The ad changed since it was loaded. Try again.', 412);
+  if (r.status === 412) throw new FinnError('The ad changed since it was loaded. Try again.', 412);
   const res = r.text ? parseJson<{ violations?: Violation[]; redirectUrl?: string; requiredVerification?: boolean }>(r.text, 'the save') : {};
   if (r.status === 409) return { saved: false, violations: res.violations ?? [], redirectUrl: undefined };
   check(r.status, r.text, `Saving ad ${id}`);
-  if (res.requiredVerification) throw new DbaError('DBA wants you to verify your account before this change. Do it once on dba.dk.');
+  if (res.requiredVerification) throw new FinnError('FINN wants you to verify your account (BankID) before this change. Do it once on finn.no.');
   return { saved: (res.violations ?? []).length === 0, violations: res.violations ?? [], redirectUrl: res.redirectUrl };
 }
 

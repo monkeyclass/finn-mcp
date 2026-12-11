@@ -1,5 +1,5 @@
 /**
- * Tools that change the user's DBA ads. Only registered when DBA_ENABLE_WRITE=1.
+ * Tools that change the user's FINN ads. Only registered when FINN_ENABLE_WRITE=1.
  * Every tool previews first; it acts only when called again with confirm=true,
  * which the client must only do after the user approved that exact change.
  */
@@ -41,7 +41,7 @@ import {
   uploadImages,
   validateDraft,
 } from '../create.js';
-import { DbaError, Http } from '../http.js';
+import { FinnError, Http } from '../http.js';
 import { parseItemId } from '../item.js';
 import { fail, ok } from './result.js';
 
@@ -50,15 +50,15 @@ const CONFIRM_NOTE =
 
 export function registerWriteTools(server: McpServer, http: Http): void {
   server.registerTool(
-    'dba_ad_action',
+    'finn_ad_action',
     {
-      title: 'Change the status of my DBA ad',
+      title: 'Change the status of my FINN ad',
       description:
         'Mark one of the user\'s own ads as sold, undo sold, hide it from search, show it again, or delete it. ' +
         'Without confirm it only previews. ' +
         CONFIRM_NOTE,
       inputSchema: {
-        ad: z.string().describe('Ad id or dba.dk URL'),
+        ad: z.string().describe('Ad id or finn.no URL'),
         action: z.enum(Object.keys(ACTIONS) as [string, ...string[]]),
         confirm: z.boolean().optional(),
       },
@@ -71,7 +71,7 @@ export function registerWriteTools(server: McpServer, http: Http): void {
         const a = pickAction(summary, action);
         if (!a) {
           return ok(
-            `DBA does not offer "${action}" for this ad right now. Allowed: ${summary.actions.map((x) => `${x.name} (${x.label})`).join(', ')}.`,
+            `FINN does not offer "${action}" for this ad right now. Allowed: ${summary.actions.map((x) => `${x.name} (${x.label})`).join(', ')}.`,
           );
         }
         const what = `${ACTIONS[action]!.describe}: "${summary.data.title}" (${id})`;
@@ -97,18 +97,18 @@ export function registerWriteTools(server: McpServer, http: Http): void {
   );
 
   server.registerTool(
-    'dba_edit_ad',
+    'finn_edit_ad',
     {
-      title: 'Edit my DBA ad',
+      title: 'Edit my FINN ad',
       description:
         'Change the title, description or price of one of the user\'s own ads. ' +
-        'Without confirm it shows the changes and DBA\'s own check of them, and saves nothing. ' +
+        'Without confirm it shows the changes and FINN\'s own check of them, and saves nothing. ' +
         CONFIRM_NOTE,
       inputSchema: {
-        ad: z.string().describe('Ad id or dba.dk URL'),
+        ad: z.string().describe('Ad id or finn.no URL'),
         title: z.string().min(1).max(200).optional(),
         description: z.string().min(1).max(10_000).optional().describe('The full new description (replaces the old one)'),
-        price: z.number().int().min(0).max(100_000_000).optional().describe('New price in DKK'),
+        price: z.number().int().min(0).max(100_000_000).optional().describe('New price in NOK'),
         confirm: z.boolean().optional(),
       },
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
@@ -123,19 +123,19 @@ export function registerWriteTools(server: McpServer, http: Http): void {
         const data = applyChanges(item.data, changes);
         const violations = await validateEdit(http, id, item, data);
         if (violations.length) {
-          return ok(`DBA would reject this edit, nothing saved:\n${renderViolations(violations)}\n\nChanges:\n${diff.join('\n')}`);
+          return ok(`FINN would reject this edit, nothing saved:\n${renderViolations(violations)}\n\nChanges:\n${diff.join('\n')}`);
         }
         if (!confirm) {
-          return ok([`PREVIEW, nothing saved. DBA's check passed. Changes to ad ${id}:`, ...diff, '', CONFIRM_NOTE].join('\n'));
+          return ok([`PREVIEW, nothing saved. FINN's check passed. Changes to ad ${id}:`, ...diff, '', CONFIRM_NOTE].join('\n'));
         }
         const res = await saveEdit(http, id, item, data);
-        if (!res.saved) return ok(`DBA did not save the edit:\n${renderViolations(res.violations)}`);
+        if (!res.saved) return ok(`FINN did not save the edit:\n${renderViolations(res.violations)}`);
         const fresh = await getEditorItem(http, id);
         const stillDiff = describeChanges(fresh.data, changes);
         return ok(
           stillDiff.length === 0
-            ? `Saved. Ad ${id} now has the new ${Object.entries(changes).filter(([, v]) => v !== undefined).map(([k]) => k).join(', ')}.\nhttps://www.dba.dk/recommerce/forsale/item/${id}`
-            : `DBA accepted the request, but the ad does not show all changes yet:\n${stillDiff.join('\n')}\nCheck it on https://www.dba.dk/my-items`,
+            ? `Saved. Ad ${id} now has the new ${Object.entries(changes).filter(([, v]) => v !== undefined).map(([k]) => k).join(', ')}.\nhttps://www.finn.no/recommerce/forsale/item/${id}`
+            : `FINN accepted the request, but the ad does not show all changes yet:\n${stillDiff.join('\n')}\nCheck it on https://www.finn.no/my-items`,
         );
       } catch (e) {
         return fail(e);
@@ -144,22 +144,22 @@ export function registerWriteTools(server: McpServer, http: Http): void {
   );
 
   server.registerTool(
-    'dba_draft_ad',
+    'finn_draft_ad',
     {
-      title: 'Draft a new DBA ad',
+      title: 'Draft a new FINN ad',
       description:
-        'Create or update a private draft of a new ad on DBA Markedspladsen (not published, only the user sees it under My items, Kladde). ' +
-        'Leave out draft to start a new one; pass draft to change it. Uploads local images, saves, and returns DBA\'s own check, ' +
+        'Create or update a private draft of a new ad on FINN Torget (not published, only the user sees it under My items, drafts). ' +
+        'Leave out draft to start a new one; pass draft to change it. Uploads local images, saves, and returns FINN\'s own check, ' +
         'the category\'s extra fields (brand, condition, size, ...) with their allowed values, and the draft as it would be published. ' +
-        'Category: a value from dba_filters (deepest level, e.g. "2.93.3215.43" Bærbare computere). ' +
-        'Publishing is a separate step: dba_publish_ad.',
+        'Category: a value from finn_filters (deepest level, e.g. "2.93.3215.43" Bærbar PC). ' +
+        'Publishing is a separate step: finn_publish_ad.',
       inputSchema: {
-        draft: z.string().optional().describe('Draft id from an earlier dba_draft_ad call'),
+        draft: z.string().optional().describe('Draft id from an earlier finn_draft_ad call'),
         title: z.string().min(1).max(200).optional(),
         description: z.string().min(1).max(10_000).optional(),
-        price: z.number().int().min(0).max(100_000_000).optional().describe('Price in DKK'),
-        giveaway: z.boolean().optional().describe('Give it away for free (Gives væk) instead of selling'),
-        category: z.string().optional().describe('Category value from dba_filters'),
+        price: z.number().int().min(0).max(100_000_000).optional().describe('Price in NOK'),
+        giveaway: z.boolean().optional().describe('Give it away for free (Gis bort) instead of selling'),
+        category: z.string().optional().describe('Category value from finn_filters'),
         attributes: z
           .record(z.string(), z.union([z.string(), z.number()]))
           .optional()
@@ -179,7 +179,7 @@ export function registerWriteTools(server: McpServer, http: Http): void {
         if (draft) {
           id = parseItemId(draft);
           const ad = await getMyAd(http, id);
-          if (ad.state.type !== 'DRAFT') throw new DbaError(`Ad ${id} is not a draft (it is ${ad.state.label}). Use dba_edit_ad for published ads.`);
+          if (ad.state.type !== 'DRAFT') throw new FinnError(`Ad ${id} is not a draft (it is ${ad.state.label}). Use finn_edit_ad for published ads.`);
         } else {
           id = await newDraft(http);
         }
@@ -197,10 +197,10 @@ export function registerWriteTools(server: McpServer, http: Http): void {
             renderDraft(id, item.data, fields),
             '',
             violations.length
-              ? `DBA needs these fixed before it can be published:\n${renderViolations(violations)}`
-              : 'DBA\'s check passed. To publish, show the user this draft and call dba_publish_ad after they say yes.',
+              ? `FINN needs these fixed before it can be published:\n${renderViolations(violations)}`
+              : 'FINN\'s check passed. To publish, show the user this draft and call finn_publish_ad after they say yes.',
             fields.length ? `\nFields for this category (name "label": value=meaning):\n${renderFields(fields)}` : undefined,
-            '\nA draft nobody wants can be removed with dba_ad_action action=delete.',
+            '\nA draft nobody wants can be removed with finn_ad_action action=delete.',
           ]
             .filter((x) => x !== undefined)
             .join('\n'),
@@ -212,14 +212,14 @@ export function registerWriteTools(server: McpServer, http: Http): void {
   );
 
   server.registerTool(
-    'dba_publish_ad',
+    'finn_publish_ad',
     {
-      title: 'Publish my DBA draft',
+      title: 'Publish my FINN draft',
       description:
-        'Publish a draft made with dba_draft_ad, exactly as it is stored, so it goes live on DBA. ' +
-        'It takes DBA\'s whole flow: the commit, delivery and the free Basis package. Delivery is pick-up only by default ' +
-        '("Jeg kan ikke sende varen"); with shipping set it uses DBA shipping (Fiks færdig) with the user\'s saved name, phone and address, ' +
-        'and the buyer pays the freight. It never buys a paid package or extra. Without confirm it only shows the draft, DBA\'s check ' +
+        'Publish a draft made with finn_draft_ad, exactly as it is stored, so it goes live on FINN. ' +
+        'It takes FINN\'s whole flow: the commit, delivery and the free package. Delivery is pick-up only by default; ' +
+        'with shipping set it uses FINN shipping (Fiks ferdig) with the user\'s saved name, phone and address, ' +
+        'and the buyer pays the freight. It never buys a paid package or extra. Without confirm it only shows the draft, FINN\'s check ' +
         'and the delivery choice. ' +
         CONFIRM_NOTE,
       inputSchema: {
@@ -227,12 +227,12 @@ export function registerWriteTools(server: McpServer, http: Http): void {
         shipping: z
           .object({
             size: z.enum(PACKAGE_SIZES).describe(Object.entries(PACKAGE_SIZE_TEXT).map(([k, v]) => `${k} = ${v}`).join('; ')),
-            buyNow: z.boolean().optional().describe('true (default): fixed price or bids ("Fast pris eller modtag bud"); false: bids only'),
+            buyNow: z.boolean().optional().describe('true (default): fixed price ("Kjøp nå") or bids; false: bids only'),
             sellerPaysShipping: z.boolean().optional().describe('Seller pays the freight, taken off the sale price. Only if the user asks.'),
             alsoPickup: z.boolean().optional().describe('Also allow pick-up / direct deals. Default false.'),
           })
           .optional()
-          .describe('Leave out for pick-up only. Set to send with DBA shipping (Fiks færdig).'),
+          .describe('Leave out for pick-up only. Set to send with FINN shipping (Fiks ferdig).'),
         confirm: z.boolean().optional(),
       },
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: true },
@@ -243,48 +243,50 @@ export function registerWriteTools(server: McpServer, http: Http): void {
         const ad = await getMyAd(http, id);
         if (ad.state.type !== 'DRAFT') return ok(`Ad ${id} is not a draft (it is ${ad.state.label}). Nothing to publish.`);
         const { item, violations } = await validateDraft(http, id);
-        if (violations.length) return ok(`Not ready, DBA needs these fixed first (use dba_draft_ad):\n${renderViolations(violations)}`);
-        if (shipping && (item.data as { giveaway?: unknown }).giveaway) return ok('A giveaway cannot use DBA shipping. Publish it pick-up only.');
-        let deliveryText = 'Delivery: pick-up only (no DBA shipping).';
+        if (violations.length) return ok(`Not ready, FINN needs these fixed first (use finn_draft_ad):\n${renderViolations(violations)}`);
+        if (shipping && item.data.trade_type === 'GIVEAWAY') return ok('A giveaway cannot use FINN shipping. Publish it pick-up only.');
+        let deliveryText = 'Delivery: pick-up only (no FINN shipping).';
         let sender: SellerAddress | undefined;
         if (shipping) {
           const page = await deliveryPage(http, id).catch(() => undefined);
           sender = page?.address;
           const missing = missingShippingDetails(sender);
           if (missing.length) {
-            return ok(`DBA shipping needs your ${missing.join(', ')}, and DBA has none saved. Add them once on dba.dk, or publish pick-up only.`);
+            return ok(`FINN shipping needs your ${missing.join(', ')}, and FINN has none saved. Add them once on finn.no, or publish pick-up only.`);
           }
           deliveryText = [
-            `Delivery: DBA shipping (Fiks færdig), package ${PACKAGE_SIZE_TEXT[shipping.size]}.`,
-            `Selling: ${shipping.buyNow === false ? 'bids only (Modtag kun bud)' : 'fixed price or bids (Køb nu)'}.`,
+            `Delivery: FINN shipping (Fiks ferdig), package size ${PACKAGE_SIZE_TEXT[shipping.size]} (${shipping.size}).`,
+            `Selling: ${shipping.buyNow === false ? 'bids only' : 'fixed price (Kjøp nå) or bids'}.`,
             shipping.sellerPaysShipping ? 'You pay the freight: it is taken off the sale price.' : 'The buyer pays the freight.',
             shipping.alsoPickup ? 'Pick-up is also allowed.' : undefined,
-            'Sent from your saved DBA address; the buyer sees your name and address after buying.',
+            'Sent from your saved FINN address; the buyer sees your name and address after buying.',
           ]
             .filter(Boolean)
             .join(' ');
+          const carriers = (page?.carriers ?? []).map((c) => `- ${[c.title ?? c.name, c.text].filter(Boolean).join(': ')}`);
+          if (carriers.length) deliveryText += `\nCarriers FINN offers for this ad (check the package fits their limits):\n${carriers.join('\n')}`;
         }
         if (!confirm) {
           return ok(
             [
-              'PREVIEW, nothing published. This goes live on DBA:',
+              'PREVIEW, nothing published. This goes live on FINN:',
               '',
               renderDraft(id, item.data),
               '',
               deliveryText,
-              'Package: free Basis (0 kr), no paid extras.',
+              'Package: the free one (0 kr), no paid extras. If FINN offers no free package, nothing is bought and the ad stays unpublished.',
               CONFIRM_NOTE,
             ].join('\n'),
           );
         }
         const res = await publishDraft(http, id);
-        if (!res.published) return ok(`DBA did not publish it:\n${renderViolations(res.violations)}`);
+        if (!res.published) return ok(`FINN did not publish it:\n${renderViolations(res.violations)}`);
         const steps: string[] = ['Committed the draft.'];
         let after = await getMyAd(http, id).catch(() => undefined);
         if (!after || after.state.type === 'DRAFT') {
           if (shipping && sender) {
             await setShipping(http, id, shipping, sender);
-            steps.push(`Delivery set to DBA shipping (${shipping.size}).`);
+            steps.push(`Delivery set to FINN shipping (${shipping.size}).`);
           } else {
             await setPickupOnly(http, id);
             steps.push('Delivery set to pick-up only.');
@@ -296,8 +298,8 @@ export function registerWriteTools(server: McpServer, http: Http): void {
               return ok(
                 [
                   ...steps,
-                  `NOT LIVE: DBA offers no free package for this ad (${pkg.offered.join(', ') || 'none listed'}). Nothing was bought.`,
-                  `Finish it on dba.dk if you want: https://www.dba.dk/recommerce/choose-products?adId=${id}&funnel=recommerce`,
+                  `NOT LIVE: FINN offers no free package for this ad (${pkg.offered.join(', ') || 'none listed'}). Nothing was bought.`,
+                  `Finish it on finn.no if you want: https://www.finn.no/recommerce/choose-products?adId=${id}&funnel=recommerce`,
                 ].join('\n'),
               );
             }
@@ -310,8 +312,8 @@ export function registerWriteTools(server: McpServer, http: Http): void {
           [
             ...steps,
             live
-              ? `Published: "${res.data.title}" (${id}). ${after!.state.type === 'PENDING' ? 'DBA is reviewing it (Under gennemgang); that usually takes minutes.' : ''}`.trim()
-              : `NOT LIVE YET: the ad is still a draft. Finish it on dba.dk: https://www.dba.dk/recommerce/create/${id}`,
+              ? `Published: "${res.data.title}" (${id}). ${after!.state.type === 'PENDING' ? 'FINN is reviewing it; that usually takes minutes.' : ''}`.trim()
+              : `NOT LIVE YET: the ad is still a draft. Finish it on finn.no: https://www.finn.no/recommerce/create/${id}`,
             after ? renderSummary(after) : undefined,
           ]
             .filter(Boolean)

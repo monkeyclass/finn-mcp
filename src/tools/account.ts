@@ -1,4 +1,4 @@
-/** Read-only tools on your own DBA account. Need `dba-mcp login`. */
+/** Read-only tools on your own FINN account. Need `finn-mcp login`. */
 
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
@@ -10,12 +10,12 @@ import { fail, ok } from './result.js';
 
 export function registerAccountTools(server: McpServer, http: Http): void {
   server.registerTool(
-    'dba_my_ads',
+    'finn_my_ads',
     {
-      title: 'My DBA ads',
+      title: 'My FINN ads',
       description:
-        'List the user\'s own DBA ads ("Mine annoncer") with status, price, days left and last edit. ' +
-        'status: ACTIVE (default), DRAFT (Kladde: unpublished drafts), EXPIRED (Udløbet), DISPOSED (Afsluttet: sold or ended), ALL.',
+        'List the user\'s own FINN ads ("Mine annonser") with status, price, days left and last edit. ' +
+        'status: ACTIVE (default), DRAFT (unpublished drafts), EXPIRED, DISPOSED (sold or ended), ALL.',
       inputSchema: {
         status: z.enum(FACETS).optional(),
         search: z.string().optional().describe('Text in the ad'),
@@ -37,13 +37,13 @@ export function registerAccountTools(server: McpServer, http: Http): void {
   );
 
   server.registerTool(
-    'dba_my_ad',
+    'finn_my_ad',
     {
-      title: 'One of my DBA ads',
+      title: 'One of my FINN ads',
       description:
         'Everything about one of the user\'s own ads: status, dates, the full text, price, category and condition codes, postcode, images, ' +
-        'statistics (clicks, contacts, favourites, visitors) and which actions DBA allows right now.',
-      inputSchema: { ad: z.string().describe('Ad id or dba.dk URL') },
+        'statistics (clicks, contacts, favourites, visitors) and which actions FINN allows right now.',
+      inputSchema: { ad: z.string().describe('Ad id or finn.no URL') },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
     async ({ ad }) => {
@@ -62,7 +62,7 @@ export function registerAccountTools(server: McpServer, http: Http): void {
           d?.address ? `Location: ${d.address.postalcode ?? ''} ${d.address.postalname ?? ''}` : undefined,
           d?.image ? `Images: ${d.image.length}` : undefined,
           stats && Object.keys(stats).length ? `Statistics: ${Object.entries(stats).map(([k, v]) => `${k} ${v}`).join(', ')}` : undefined,
-          `Actions DBA allows now: ${summary.actions.map((a) => `${a.name} (${a.label})`).join(', ')}`,
+          `Actions FINN allows now: ${summary.actions.map((a) => `${a.name} (${a.label})`).join(', ')}`,
           '',
           '## Description',
           d?.description ?? '(could not load)',

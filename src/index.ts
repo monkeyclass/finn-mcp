@@ -3,12 +3,12 @@
 
 import { runStdio } from './server.js';
 
-const HELP = `dba-mcp: MCP server for DBA.dk
+const HELP = `finn-mcp: MCP server for FINN.dk
 
-  dba-mcp            run the MCP server on stdio
-  dba-mcp login      log in to DBA in Chrome and save the session (encrypted)
-  dba-mcp status     show whether a session is saved and still works
-  dba-mcp logout     delete the saved session
+  finn-mcp            run the MCP server on stdio
+  finn-mcp login      log in to FINN in Chrome and save the session (encrypted)
+  finn-mcp status     show whether a session is saved and still works
+  finn-mcp logout     delete the saved session
 `;
 
 async function main(args: string[]): Promise<number> {
@@ -25,14 +25,14 @@ async function main(args: string[]): Promise<number> {
     case 'logout': {
       const { deleteSession } = await import('./store/session.js');
       await deleteSession();
-      process.stderr.write('Deleted the saved DBA session.\n');
+      process.stderr.write('Deleted the saved FINN session.\n');
       return 0;
     }
     case 'status': {
       const { loadSession } = await import('./store/session.js');
       const s = await loadSession();
       if (!s) {
-        process.stderr.write('No saved session. Run `dba-mcp login`.\n');
+        process.stderr.write('No saved session. Run `finn-mcp login`.\n');
         return 1;
       }
       const { Http } = await import('./http.js');
@@ -59,7 +59,7 @@ main(process.argv.slice(2)).then(
     if (code >= 0) process.exit(code);
   },
   (e) => {
-    process.stderr.write(`dba-mcp: ${(e as Error).message}\n`);
+    process.stderr.write(`finn-mcp: ${(e as Error).message}\n`);
     process.exit(1);
   },
 );

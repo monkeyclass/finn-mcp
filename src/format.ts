@@ -1,6 +1,6 @@
-/** Formatting helpers: Danish number format, dd/mm YYYY dates in Copenhagen time. */
+/** Formatting helpers: Norwegian number format, dd/mm YYYY dates in Oslo time. */
 
-const TZ = 'Europe/Copenhagen';
+const TZ = 'Europe/Oslo';
 
 export function formatDate(d: Date | number): string {
   const date = typeof d === 'number' ? new Date(d) : d;
@@ -17,13 +17,15 @@ export function formatDate(d: Date | number): string {
   return `${p('day')}/${p('month')} ${p('year')} ${p('hour')}:${p('minute')}`;
 }
 
-export function formatPrice(amount: number | undefined | null, currency = 'kr.'): string {
+/** 6200 → "6 200 kr" (as FINN shows prices; a plain space between thousands). */
+export function formatPrice(amount: number | undefined | null, currency = 'kr'): string {
   if (amount === undefined || amount === null || !Number.isFinite(amount)) return 'no price';
-  return `${new Intl.NumberFormat('da-DK').format(amount)} ${currency === 'DKK' ? 'kr.' : currency}`;
+  const n = new Intl.NumberFormat('nb-NO').format(amount).replace(/[  ]/g, ' ').replace(/−/g, '-');
+  return `${n} ${currency === 'NOK' ? 'kr' : currency}`;
 }
 
-/** "1.12.2026 kl. 10:00" (as DBA shows it) → "01/12 2026 10:00". */
-export function danishStampToDisplay(s: string): string {
+/** "10.12.2026 kl. 22:32" (as FINN shows it) → "10/12 2026 22:32". */
+export function finnStampToDisplay(s: string): string {
   const m = s.match(/(\d{1,2})\.(\d{1,2})\.(\d{4})(?:\s*kl\.\s*(\d{1,2}):(\d{2}))?/);
   if (!m) return s.trim();
   const [, d, mo, y, h, mi] = m;

@@ -10,22 +10,22 @@ import { Http, SessionProvider } from '../src/http.js';
 const session: SessionProvider = { cookieHeader: async () => 'sid=1', onSetCookie: async () => undefined };
 const DRAFT = '10000003';
 
-function fakeDba() {
+function fakeFinn() {
   const calls: { url: string; method: string; headers: Record<string, string>; body?: unknown }[] = [];
-  const stored = { data: { trade_type: 'SELL', title: 'Testlampe', description: 'Virker fint.', category: 43, address: { postalcode: '2000' } } as Record<string, unknown> };
+  const stored = { data: { trade_type: 'SELL', title: 'Testlampe', description: 'Virker fint.', category: 43, address: { postalcode: '0150' } } as Record<string, unknown> };
   const fetchImpl = (async (url: string, init: RequestInit) => {
     calls.push({ url, method: String(init.method), headers: init.headers as Record<string, string>, body: init.body });
     if (url.endsWith('/api/create')) return new Response(null, { status: 303, headers: { location: `/recommerce/create/${DRAFT}` } });
     if (url.endsWith(`/recommerce/create/${DRAFT}`)) return new Response('<html></html>', { status: 200 });
     if (url.includes('/api/image/')) return Response.json({ data: { path: `item/${DRAFT}/abc`, width: 800, height: 600 } });
     if (url.endsWith(`/api/item/${DRAFT}`) && init.method === 'GET') return Response.json({ ...stored, etag: 'W/"1"' });
-    if (url.endsWith(`/api/item/${DRAFT}`) && init.method === 'PUT') return Response.json({ redirectUrl: 'https://www.dba.dk/next', etag: 'W/"2"' });
+    if (url.endsWith(`/api/item/${DRAFT}`) && init.method === 'PUT') return Response.json({ redirectUrl: 'https://www.finn.no/next', etag: 'W/"2"' });
     return new Response('nope', { status: 500 });
   }) as unknown as typeof fetch;
   return { calls, http: new Http({ minGapMs: 0, fetchImpl, session }) };
 }
 
-test('category values from dba_filters map to the editor id', () => {
+test('category values from finn_filters map to the editor id', () => {
   assert.equal(editorCategory('2.93.3215.43'), 43);
   assert.equal(editorCategory('43'), 43);
   assert.equal(editorCategory(8368), 8368);
@@ -33,7 +33,7 @@ test('category values from dba_filters map to the editor id', () => {
 });
 
 test('a new draft comes from the create form redirect', async () => {
-  const { calls, http } = fakeDba();
+  const { calls, http } = fakeFinn();
   assert.equal(await newDraft(http), DRAFT);
   assert.equal(calls[0]!.method, 'POST');
   assert.equal(calls[0]!.body, 'adType=recommerce');
@@ -53,8 +53,8 @@ test('applyDraft sets fields, giveaway drops the price, attributes are checked',
 });
 
 test('images upload as multipart and come back as uri entries', async () => {
-  const { calls, http } = fakeDba();
-  const dir = await mkdtemp(join(tmpdir(), 'dba-img-'));
+  const { calls, http } = fakeFinn();
+  const dir = await mkdtemp(join(tmpdir(), 'finn-img-'));
   const file = join(dir, 'lampe.jpg');
   await writeFile(file, Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
   const imgs = await uploadImages(http, DRAFT, [file]);
@@ -67,7 +67,7 @@ test('images upload as multipart and come back as uri entries', async () => {
 });
 
 test('publishing commits the stored draft with itemState draft; edits use itemState edit', async () => {
-  const { calls, http } = fakeDba();
+  const { calls, http } = fakeFinn();
   const res = await publishDraft(http, DRAFT);
   assert.equal(res.published, true);
   const put = JSON.parse(calls.find((c) => c.method === 'PUT')!.body as string);
@@ -76,21 +76,21 @@ test('publishing commits the stored draft with itemState draft; edits use itemSt
   assert.equal(put.data.title, 'Testlampe');
   assert.equal(calls.find((c) => c.method === 'PUT')!.headers['E-Tag'], 'W/"1"');
 
-  const e = fakeDba();
+  const e = fakeFinn();
   await saveEdit(e.http, DRAFT, { data: { title: 'x' }, etag: 'W/"1"' }, { title: 'y' });
   assert.equal(JSON.parse(e.calls[0]!.body as string).itemState, 'edit');
 });
 
 test('category fields are read from the editor page', () => {
-  const html = `<w-select aria-label="Hovedkategori" value="93"><option value="93">Elektronik</option></w-select>
-    <w-select id="laptops_brand-select" aria-label="Mærke" value=""><option value="" aria-label="No value"></option><option value="631">Apple</option><option value="632">Asus</option></w-select>
-    <w-select id="condition-select" aria-label="Stand" value="3"><option value="3">Brugt - men i god stand</option></w-select>`;
+  const html = `<w-select aria-label="Hovedkategori" value="93"><option value="93">Elektronikk og hvitevarer</option></w-select>
+    <w-select id="laptops_brand-select" aria-label="Merke" value=""><option value="" aria-label="No value"></option><option value="631">Apple</option><option value="632">Asus</option></w-select>
+    <w-select id="condition-select" aria-label="Tilstand" value="3"><option value="3">Pent brukt - I god stand</option></w-select>`;
   const f = parseFormFields(html);
   assert.deepEqual(f.map((x) => x.name), ['laptops_brand', 'condition']);
   assert.deepEqual(f[0]!.options, [{ value: '631', label: 'Apple' }, { value: '632', label: 'Asus' }]);
   const text = renderDraft(DRAFT, { title: 'Laptop', price: { price_amount: 1900 }, laptops_brand: 631, condition: 3 }, f);
-  assert.match(text, /Details: laptops_brand: Apple \| condition: Brugt - men i god stand/);
-  assert.match(text, /Price: 1\.900 kr\./);
+  assert.match(text, /Details: laptops_brand: Apple \| condition: Pent brukt - I god stand/);
+  assert.match(text, /Price: 1 900 kr/);
 });
 
 test('delivery is set to pick-up only and only the free package is ordered', async () => {
@@ -99,7 +99,7 @@ test('delivery is set to pick-up only and only the free package is ordered', asy
       csrfToken: 'tok',
       choices: [
         { heading: 'Basis', externalId: 'recommerce-basic', specificationUrn: 'urn:product:package-specification:1', price: { actual: 'Gratis', rawActual: 0 } },
-        { heading: 'Plus', externalId: 'recommerce-plus', specificationUrn: 'urn:product:package-specification:2', price: { actual: '45 kr.', rawActual: 45 } },
+        { heading: 'Plus', externalId: 'recommerce-plus', specificationUrn: 'urn:product:package-specification:2', price: { actual: '49 kr', rawActual: 49 } },
       ],
     },
   };
@@ -129,19 +129,19 @@ test('delivery is set to pick-up only and only the free package is ordered', asy
 });
 
 test('image folders expand to their images, sorted by name', async () => {
-  const dir = await mkdtemp(join(tmpdir(), 'dba-dir-'));
+  const dir = await mkdtemp(join(tmpdir(), 'finn-dir-'));
   for (const n of ['b.jpg', 'a10.png', 'a2.jpg', 'notes.txt', '.hidden.jpg']) await writeFile(join(dir, n), 'x');
   const out = await expandImagePaths([dir]);
   assert.deepEqual(out.map((p) => p.slice(dir.length + 1)), ['a2.jpg', 'a10.png', 'b.jpg']);
   await assert.rejects(expandImagePaths(['rel/dir']), /absolute/);
 });
 
-test('DBA shipping reads the saved sender from the delivery page and posts the full shippingInfo', async () => {
-  const sender = { name: 'Test Person', phoneNumber: '11223344', address: 'Testvej 1', streetName: '', streetNo: '', houseType: '', floorNo: 0, floorType: '', flatNo: 0, deliveryPointId: 0, postalCode: '2000', city: 'Testby' };
+test('FINN shipping reads the saved sender from the delivery page and posts the full shippingInfo', async () => {
+  const sender = { name: 'Test Person', phoneNumber: '41234567', address: 'Testveien 1', streetName: '', streetNo: '', houseType: '', floorNo: 0, floorType: '', flatNo: 0, deliveryPointId: 0, postalCode: '0150', city: 'Testby' };
   const props = {
     uiText: {
       context: { adId: Number(DRAFT), shipping: true },
-      sections: { shipping: { address: sender, providers: { options: [{ name: 'BRING', product: 'BRING_PACK', title: 'Bring', text: 'Køber betaler 29,90 kr. for fragt.' }] } } },
+      sections: { shipping: { address: sender, providers: { options: [{ name: 'BRING', product: 'BRING_PACK', title: 'Bring', text: 'Kjøper betaler 79 kr for frakt.' }] } } },
     },
   };
   const attr = JSON.stringify(props).replace(/&/g, '&amp;').replace(/'/g, '&#39;');
@@ -172,7 +172,7 @@ test('DBA shipping reads the saved sender from the delivery page and posts the f
     'size', 'address', 'streetName', 'streetNo', 'city', 'postalCode', 'floorType', 'floorNo', 'flatNo', 'houseType', 'deliveryPointId', 'hasHousehold', 'saveAddress', 'name', 'phoneNumber',
   ]);
   assert.equal(body.shippingInfo.size, 'SMALL');
-  assert.equal(body.shippingInfo.postalCode, '2000');
+  assert.equal(body.shippingInfo.postalCode, '0150');
 
   await assert.rejects(setShipping(http, DRAFT, { size: 'SMALL' }, { name: 'X' }), /needs your mobile number/);
 });

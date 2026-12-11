@@ -1,20 +1,20 @@
 /**
- * The DBA login session: a cookie jar, stored AES-256-GCM encrypted at
- * ~/.config/dba-mcp/session.enc with the key from the Keychain.
+ * The FINN login session: a cookie jar, stored AES-256-GCM encrypted at
+ * ~/.config/finn-mcp/session.enc with the key from the Keychain.
  * Cookies are matched to requests like a browser would (domain, path, secure, expiry)
  * and updated from Set-Cookie headers so a refreshed session is kept.
  */
 
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { rm } from 'node:fs/promises';
-import { DbaError } from '../http.js';
+import { FinnError } from '../http.js';
 import { paths, readIfExists, writeFileAtomic } from './files.js';
 import { resolveKey } from './key.js';
 
 export interface StoredCookie {
   name: string;
   value: string;
-  domain: string; // ".dba.dk" or "www.dba.dk"
+  domain: string; // ".finn.no" or "www.finn.no"
   path: string;
   expires: number; // unix seconds, -1 = session cookie
   secure: boolean;
@@ -99,7 +99,7 @@ export class CookieJar {
 
 export async function saveSession(jar: CookieJar): Promise<void> {
   const k = await resolveKey({ create: true });
-  if (!k) throw new DbaError('No encryption key available.');
+  if (!k) throw new FinnError('No encryption key available.');
   const file: SessionFile = { v: 1, savedAt: Date.now(), cookies: jar.cookies };
   await writeFileAtomic(paths.session(), seal(k.key, Buffer.from(JSON.stringify(file))));
 }
@@ -108,12 +108,12 @@ export async function loadSession(): Promise<{ jar: CookieJar; savedAt: number }
   const sealed = await readIfExists(paths.session());
   if (!sealed) return undefined;
   const k = await resolveKey({ create: false });
-  if (!k) throw new DbaError('Found a saved DBA session but no key to open it. Run `dba-mcp login` again.');
+  if (!k) throw new FinnError('Found a saved FINN session but no key to open it. Run `finn-mcp login` again.');
   let file: SessionFile;
   try {
     file = JSON.parse(open(k.key, sealed).toString('utf8')) as SessionFile;
   } catch {
-    throw new DbaError('The saved DBA session could not be decrypted. Run `dba-mcp login` again.');
+    throw new FinnError('The saved FINN session could not be decrypted. Run `finn-mcp login` again.');
   }
   return { jar: new CookieJar(file.cookies), savedAt: file.savedAt };
 }

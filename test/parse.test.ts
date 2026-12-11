@@ -5,10 +5,10 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { parseItem, parseItemId } from '../src/item.js';
 import { buildSearchParams, categoryParam, flattenFilter, isPlaceholderPrice, toListing } from '../src/search.js';
-import { danishStampToDisplay, formatDate, formatPrice } from '../src/format.js';
+import { finnStampToDisplay, formatDate, formatPrice } from '../src/format.js';
 import { filterComparable, priceStats } from '../src/price.js';
 import { sellPromptText } from '../src/prompts.js';
-import { Http, toDbaUrl } from '../src/http.js';
+import { Http, toFinnUrl } from '../src/http.js';
 
 // Compiled to build-test/test/*.js; fixtures stay in the source tree.
 const here = dirname(fileURLToPath(import.meta.url));
@@ -16,47 +16,51 @@ const fixture = (name: string) => readFileSync(join(here, '..', '..', 'test', 'f
 
 test('parseItem reads a real listing page', () => {
   const item = parseItem(fixture('item-10000001.html'), '10000001');
-  assert.equal(item.title, 'Testcykel');
+  assert.equal(item.title, 'Testsykkel');
   assert.equal(item.priceAmount, 10000);
-  assert.equal(item.price, '10.000 kr.');
-  assert.equal(item.tradeType, 'Til salg');
+  assert.equal(item.price, '10 000 kr');
+  assert.equal(item.tradeType, 'Til salgs');
+  assert.equal(item.fiksFerdig, 'Frakt fra 99 kr + Trygg betaling 300 kr');
   assert.equal(item.available, true);
-  assert.equal(item.condition, 'Som ny - ingen synlige brugsspor');
-  assert.deepEqual(item.attributes, { Stand: 'Som ny - ingen synlige brugsspor', Cykeltype: 'Elcykler', Køn: 'Kvinde' });
-  assert.match(item.description, /^Testcykel med batteri/);
-  assert.match(item.description, /Kvittering medfølger\.$/);
+  assert.equal(item.condition, 'Som ny - Ikke synlig brukt');
+  assert.deepEqual(item.attributes, { Tilstand: 'Som ny - Ikke synlig brukt', Sykkeltype: 'Elsykler', Kjønn: 'Dame' });
+  assert.match(item.description, /^Testsykkel med batteri/);
+  assert.match(item.description, /Kvittering følger med\.$/);
   assert.equal(item.description.split('\n').length, 5);
-  assert.ok(!item.description.includes('Vis fuld beskrivelse'));
+  assert.ok(!item.description.includes('Vis hele beskrivelsen'));
   assert.equal(item.location, '9999 Testby');
-  assert.deepEqual(item.coordinates, { lat: 55.5, lon: 12.5 });
-  assert.deepEqual(item.category, ['Sport og friluftsliv', 'Cykling', 'Cykler']);
+  assert.deepEqual(item.coordinates, { lat: 60.5, lon: 10.5 });
+  assert.deepEqual(item.category, ['Sport og friluftsliv', 'Sykling', 'Sykler']);
   assert.equal(item.lastEdited, '01/12 2026 10:00');
   assert.equal(item.images.length, 2);
-  assert.equal(item.images[0], 'https://images.dbastatic.dk/dynamic/1280w/item/10000001/00000000-0000-4000-8000-000000000002');
+  assert.equal(item.images[0], 'https://images.finncdn.no/dynamic/1280w/item/10000001/00000000-0000-4000-8000-000000000002');
 });
 
 test('parseItemId accepts ids and URLs', () => {
   assert.equal(parseItemId('10000001'), '10000001');
-  assert.equal(parseItemId('https://www.dba.dk/recommerce/forsale/item/10000001'), '10000001');
-  assert.equal(parseItemId('https://www.dba.dk/recommerce/forsale/item/10000001?utm=x'), '10000001');
+  assert.equal(parseItemId('https://www.finn.no/recommerce/forsale/item/10000001'), '10000001');
+  assert.equal(parseItemId('https://www.finn.no/recommerce/forsale/item/10000001?utm=x'), '10000001');
+  assert.equal(parseItemId('https://www.finn.no/bap/forsale/ad.html?finnkode=10000001'), '10000001');
+  assert.throws(() => parseItemId('https://www.dba.dk/recommerce/forsale/item/10000001'));
   assert.throws(() => parseItemId('cykel'));
 });
 
-test('buildSearchParams maps friendly input to DBA params', () => {
+test('buildSearchParams maps friendly input to FINN params', () => {
   const p = buildSearchParams({
-    query: ' ladcykel ',
+    query: ' sykkel ',
     category: '2.69.3963.257',
     priceTo: 5000,
     condition: ['like_new', 'good'],
     seller: 'private',
-    location: ['0.200001'],
+    location: ['1.22046.20220'],
     newToday: true,
+    fiksFerdig: true,
     sort: 'PUBLISHED_DESC',
     page: 2,
   });
   assert.equal(
     p.toString(),
-    'q=ladcykel&product_category=2.69.3963.257&price_to=5000&condition=2&condition=3&dealer_segment=1&location=0.200001&published=1&sort=PUBLISHED_DESC&page=2',
+    'q=sykkel&product_category=2.69.3963.257&price_to=5000&condition=2&condition=3&dealer_segment=1&location=1.22046.20220&published=1&shipping_types=0&sort=PUBLISHED_DESC&page=2',
   );
   assert.equal(categoryParam('0.69'), 'category');
   assert.equal(categoryParam('1.69.3963'), 'sub_category');
@@ -66,23 +70,25 @@ test('buildSearchParams maps friendly input to DBA params', () => {
 test('toListing compacts a search doc', () => {
   const l = toListing({
     id: '10000001',
-    heading: 'Testcykel',
+    heading: 'Testsykkel',
     location: 'Testby',
     timestamp: Date.UTC(2026, 11, 1, 9, 0),
-    price: { amount: 10000, currency_code: 'DKK', price_unit: 'kr.' },
-    flags: ['private'],
-    canonical_url: 'https://www.dba.dk/recommerce/forsale/item/10000001',
-    trade_type: 'Til salg',
+    price: { amount: 10000, currency_code: 'NOK', price_unit: 'kr' },
+    flags: ['private', 'shipping_exists'],
+    canonical_url: 'https://www.finn.no/recommerce/forsale/item/10000001',
+    trade_type: 'Til salgs',
   });
-  assert.equal(l.price, '10.000 kr.');
+  assert.equal(l.price, '10 000 kr');
+  assert.equal(l.fiksFerdig, true);
   assert.equal(l.published, '01/12 2026 10:00');
   assert.equal(l.seller, 'private');
 });
 
-test('formatting is Danish and in Copenhagen time', () => {
+test('formatting is Norwegian and in Oslo time', () => {
   assert.equal(formatDate(Date.UTC(2026, 6, 1, 22, 30)), '02/07 2026 00:30');
-  assert.equal(formatPrice(1234567), '1.234.567 kr.');
-  assert.equal(danishStampToDisplay('1.12.2026 kl. 9:05'), '01/12 2026 09:05');
+  assert.equal(formatPrice(1234567), '1 234 567 kr');
+  assert.equal(formatPrice(6200, 'NOK'), '6 200 kr');
+  assert.equal(finnStampToDisplay('1.12.2026 kl. 9:05'), '01/12 2026 09:05');
 });
 
 test('placeholder prices and price stats', () => {
@@ -101,25 +107,26 @@ test('placeholder prices and price stats', () => {
 test('flattenFilter finds towns by name', () => {
   const f = {
     name: 'location',
-    display_name: 'Lokation',
+    display_name: 'Område',
     type: 'STANDARD_FILTER',
     filter_items: [
       {
         name: 'location',
-        display_name: 'Østjylland',
-        value: '0.200006',
+        display_name: 'Vestland',
+        value: '0.22046',
         hits: 10,
-        filter_items: [{ name: 'location', display_name: 'Aarhus', value: '1.200006.218000', hits: 4 }],
+        filter_items: [{ name: 'location', display_name: 'Bergen', value: '1.22046.20220', hits: 4 }],
       },
     ],
   };
-  assert.deepEqual(flattenFilter(f, 'aarhus'), ['Aarhus: 1.200006.218000 (4 hits)']);
-  assert.deepEqual(flattenFilter(f, 'ostjylland'), ['Østjylland: 0.200006 (10 hits)']);
+  assert.deepEqual(flattenFilter(f, 'bergen'), ['Bergen: 1.22046.20220 (4 hits)']);
+  assert.deepEqual(flattenFilter(f, 'VESTLAND'), ['Vestland: 0.22046 (10 hits)']);
 });
 
-test('http client refuses non-DBA hosts and sends polite requests', async () => {
-  assert.throws(() => toDbaUrl('https://evil.example/x'));
-  assert.throws(() => toDbaUrl('http://www.dba.dk/x'));
+test('http client refuses non-FINN hosts and sends polite requests', async () => {
+  assert.throws(() => toFinnUrl('https://evil.example/x'));
+  assert.throws(() => toFinnUrl('http://www.finn.no/x'));
+  assert.throws(() => toFinnUrl('https://www.dba.dk/x'));
   const calls: string[] = [];
   const http = new Http({
     minGapMs: 0,
@@ -137,10 +144,10 @@ test('price check keeps only comparable listings', () => {
   const ls = [
     { title: 'Apple Watch Series 5 44mm GPS' },
     { title: 'Apple watch series 5, 44 mm, space grey' },
-    { title: 'Rem til Apple Watch Series 5 44mm' },
+    { title: 'Reim til Apple Watch Series 5 44mm' },
     { title: 'Apple Watch Series 6 44mm' },
     { title: 'Apple Watch Series 5 40mm' },
-    { title: 'Cover til apple watch 5' },
+    { title: 'Deksel til apple watch 5' },
   ];
   const r = filterComparable(ls, { mustContain: ['series 5'], exclude: ['40mm'], dropAccessories: true });
   assert.deepEqual(r.kept.map((l) => l.title), ['Apple Watch Series 5 44mm GPS', 'Apple watch series 5, 44 mm, space grey']);
@@ -150,7 +157,7 @@ test('price check keeps only comparable listings', () => {
 
 test('the sell prompt follows the safe flow', () => {
   const t = sellPromptText('Apple Watch', '/Users/x/Pictures/watch');
-  assert.match(t, /dba_price_check with mustContain/);
+  assert.match(t, /finn_price_check with mustContain/);
   assert.match(t, /only after I say yes/);
   assert.match(sellPromptText('x', undefined, false), /Writing is off/);
 });

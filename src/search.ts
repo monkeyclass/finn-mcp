@@ -1,4 +1,4 @@
-/** DBA marketplace search through the JSON endpoint the search page itself uses. */
+/** FINN Torget search through the JSON endpoint the search page itself uses. */
 
 import { Http } from './http.js';
 import { formatDate, formatPrice } from './format.js';
@@ -9,10 +9,11 @@ export const SORTS = ['RELEVANCE', 'PUBLISHED_DESC', 'PRICE_ASC', 'PRICE_DESC'] 
 export type Sort = (typeof SORTS)[number];
 
 export const CONDITIONS: Record<string, string> = {
-  new: '1', // Helt ny - uåbnet/med prismærke
-  like_new: '2', // Som ny - ingen synlige brugsspor
-  good: '3', // Brugt - men i god stand
-  worn: '4', // Brugt - med synlige brugsspor
+  new: '1', // Helt ny - Uåpnet/med lapp
+  like_new: '2', // Som ny - Ikke synlig brukt
+  good: '3', // Pent brukt - I god stand
+  worn: '4', // Godt brukt - Synlig brukt
+  needs_repair: '5', // Må fikses - Noen mangler/ødelagte deler
 };
 
 export const TRADE_TYPES: Record<string, string> = { for_sale: '1', give_away: '2', wanted: '3' };
@@ -26,8 +27,10 @@ export interface SearchInput {
   condition?: (keyof typeof CONDITIONS)[];
   seller?: keyof typeof SELLERS;
   tradeType?: keyof typeof TRADE_TYPES;
-  location?: string[]; // region "0.200001" or town "1.200001.212620"
+  location?: string[]; // county "0.20061", municipality "1.22046.20220" or district "2.22046.20220.20465"
   newToday?: boolean;
+  fiksFerdig?: boolean; // only listings with FINN's shipping and safe payment
+
   sort?: Sort;
   page?: number;
 }
@@ -90,6 +93,7 @@ export interface Listing {
   publishedMs?: number;
   seller: 'private' | 'dealer' | 'unknown';
   tradeType?: string;
+  fiksFerdig?: boolean;
   url: string;
   image?: string;
 }
@@ -100,7 +104,7 @@ export function categoryParam(value: string): string {
   if (level === '0') return 'category';
   if (level === '1') return 'sub_category';
   if (level === '2') return 'product_category';
-  throw new Error(`Unknown category value "${value}". Use dba_filters to look up category values.`);
+  throw new Error(`Unknown category value "${value}". Use finn_filters to look up category values.`);
 }
 
 export function buildSearchParams(input: SearchInput): URLSearchParams {
@@ -117,6 +121,7 @@ export function buildSearchParams(input: SearchInput): URLSearchParams {
   if (input.tradeType) p.set('trade_type', TRADE_TYPES[input.tradeType]!);
   for (const l of input.location ?? []) p.append('location', l);
   if (input.newToday) p.set('published', '1');
+  if (input.fiksFerdig) p.set('shipping_types', '0');
   if (input.sort && input.sort !== 'RELEVANCE') p.set('sort', input.sort);
   if (input.page && input.page > 1) p.set('page', String(input.page));
   return p;
@@ -128,14 +133,15 @@ export function toListing(d: RawDoc): Listing {
   return {
     id: String(d.id),
     title: d.heading?.trim() || '(no title)',
-    price: formatPrice(amount, d.price?.price_unit ?? 'kr.'),
+    price: formatPrice(amount, d.price?.price_unit ?? 'kr'),
     priceAmount: amount,
     location: d.location,
     published: d.timestamp ? formatDate(d.timestamp) : undefined,
     publishedMs: d.timestamp,
     seller: flags.includes('private') ? 'private' : flags.includes('dealer') || flags.includes('company') ? 'dealer' : 'unknown',
     tradeType: d.trade_type,
-    url: d.canonical_url ?? `https://www.dba.dk/recommerce/forsale/item/${d.id}`,
+    fiksFerdig: flags.includes('shipping_exists') || (d.labels ?? []).some((x) => x.id === 'fiks_ferdig') || undefined,
+    url: d.canonical_url ?? `https://www.finn.no/recommerce/forsale/item/${d.id}`,
     image: d.image?.url,
   };
 }
@@ -146,7 +152,7 @@ export async function search(http: Http, input: SearchInput, opts: { noCache?: b
   const docs = (raw.docs ?? []).filter((d) => d && d.id);
   return {
     params,
-    webUrl: `https://www.dba.dk/recommerce/forsale/search?${params}`,
+    webUrl: `https://www.finn.no/recommerce/forsale/search?${params}`,
     total: raw.metadata?.result_size?.match_count ?? docs.length,
     page: raw.metadata?.paging?.current ?? input.page ?? 1,
     lastPage: raw.metadata?.paging?.last ?? 1,
@@ -156,7 +162,7 @@ export async function search(http: Http, input: SearchInput, opts: { noCache?: b
   };
 }
 
-/** A price DBA shows that is really "no price" (0) or a placeholder (123456789 and the like). */
+/** A price that is really "no price" (0) or a placeholder (123456789 and the like). */
 export function isPlaceholderPrice(amount: number | undefined): boolean {
   return amount === undefined || amount <= 0 || /^(\d)\1{5,}$|^123456/.test(String(amount));
 }
@@ -167,7 +173,8 @@ export function renderListing(l: Listing): string {
     l.location,
     l.published,
     l.seller === 'dealer' ? 'dealer' : undefined,
-    l.tradeType && l.tradeType !== 'Til salg' ? l.tradeType : undefined,
+    l.tradeType && l.tradeType !== 'Til salgs' ? l.tradeType : undefined,
+    l.fiksFerdig ? 'Fiks ferdig' : undefined,
   ].filter(Boolean);
   return `- [${l.id}] ${l.title} | ${bits.join(' | ')}\n  ${l.url}`;
 }
@@ -195,6 +202,7 @@ function fold(s: string): string {
     .toLowerCase()
     .replace(/æ/g, 'ae')
     .replace(/ø/g, 'o')
+    .replace(/å/g, 'a')
     .normalize('NFKD')
     .replace(/[̀-ͯ]/g, '');
 }

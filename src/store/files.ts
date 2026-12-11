@@ -9,7 +9,7 @@ import { dirname, join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 
 export function configDir(): string {
-  return process.env.DBA_MCP_DIR || join(homedir(), '.config', 'dba-mcp');
+  return process.env.FINN_MCP_DIR || join(homedir(), '.config', 'finn-mcp');
 }
 
 export const paths = {

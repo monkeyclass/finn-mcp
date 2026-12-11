@@ -52,9 +52,9 @@ export function renderStats(s: PriceStats): string {
 
 /** Words that mark a listing as an accessory or spare part rather than the item itself. */
 export const ACCESSORY_WORDS = [
-  'rem', 'remme', 'strap', 'armbånd', 'cover', 'covers', 'etui', 'case', 'taske', 'sleeve', 'oplader', 'lader', 'kabel',
-  'skærmbeskyttelse', 'beskyttelsesglas', 'panserglas', 'beskyttelse', 'holder', 'stativ', 'dock', 'adapter', 'reservedel',
-  'reservedele', 'defekt', 'kasse', 'æske', 'tom æske', 'byttes', 'købes', 'søges',
+  'reim', 'reimer', 'rem', 'stropp', 'strap', 'armbånd', 'deksel', 'cover', 'etui', 'case', 'veske', 'sleeve', 'lader',
+  'ladekabel', 'kabel', 'skjermbeskytter', 'beskyttelsesglass', 'panserglass', 'beskyttelse', 'holder', 'stativ', 'dokk',
+  'dock', 'adapter', 'reservedel', 'reservedeler', 'defekt', 'eske', 'tom eske', 'byttes', 'kjøpes', 'ønskes', 'søkes',
 ];
 
 function norm(s: string): string {

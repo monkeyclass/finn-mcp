@@ -1,10 +1,10 @@
 {
-  "name": "dba-mcp",
+  "name": "finn-mcp",
   "version": "0.1.0",
-  "description": "MCP server (stdio) for DBA.dk, the Danish second-hand marketplace: search, listing details, price checks, and managing your own ads. Personal, low-volume use.",
+  "description": "MCP server (stdio) for FINN Torget (finn.no), the Norwegian second-hand marketplace: search, listing details, price checks, and managing your own ads. Personal, low-volume use. Ported from dba-mcp.",
   "main": "dist/index.js",
   "bin": {
-    "dba-mcp": "dist/index.js"
+    "finn-mcp": "dist/index.js"
   },
   "type": "module",
   "engines": {
@@ -19,9 +19,11 @@
   },
   "keywords": [
     "mcp",
-    "dba",
-    "denmark",
-    "marketplace"
+    "finn",
+    "finn.no",
+    "norway",
+    "marketplace",
+    "torget"
   ],
   "license": "MIT",
   "dependencies": {
